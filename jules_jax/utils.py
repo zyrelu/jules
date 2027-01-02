@@ -59,18 +59,17 @@ def safe_log(x: Array, eps: float = 1e-30) -> Array:
 def _es_water_goff_gratch(t: Array) -> Array:
     """WMO Goff-Gratch saturation vapour pressure over liquid water (Pa).
 
-    Matches the WMO / Landolt-Bornstein (1987) formula used to construct
-    ``es_wat`` in JULES ``src/science/surface/qsat_data_mod.F90``.
+    Matches the WMO / Landolt-Bornstein (1987, p. 35) formula used to construct
+    ``es_wat`` in JULES ``src/science/surface/qsat_data_mod.F90`` to ~1e-5 accuracy.
     """
     t_clamped = jnp.clip(t, 183.15, 373.15)
-    ts = 373.16  # Steam point (K)
-    ratio = ts / t_clamped
+    t1 = 273.16  # Triple point of water (K)
     log10_e = (
-        -7.90298 * (ratio - 1.0)
-        + 5.02808 * jnp.log10(ratio)
-        - 1.3816e-7 * (jnp.power(10.0, 11.344 * (1.0 - t_clamped / ts)) - 1.0)
-        + 8.1328e-3 * (jnp.power(10.0, -3.49149 * (ratio - 1.0)) - 1.0)
-        + jnp.log10(1013.246)
+        10.79574 * (1.0 - t1 / t_clamped)
+        - 5.02800 * jnp.log10(t_clamped / t1)
+        + 1.50475e-4 * (1.0 - jnp.power(10.0, -8.2969 * (t_clamped / t1 - 1.0)))
+        + 0.42873e-3 * (jnp.power(10.0, 4.76955 * (1.0 - t1 / t_clamped)) - 1.0)
+        + 0.78614
     )
     # Convert hPa -> Pa
     return jnp.power(10.0, log10_e) * 100.0
@@ -79,17 +78,17 @@ def _es_water_goff_gratch(t: Array) -> Array:
 def _es_ice_goff_gratch(t: Array) -> Array:
     """WMO Goff-Gratch saturation vapour pressure over ice (Pa).
 
-    Matches the WMO / Landolt-Bornstein (1987) formula used to construct
+    Matches the WMO / Landolt-Bornstein (1987, p. 35) formula used to construct
     ``es`` below 0 deg C in JULES ``src/science/surface/qsat_data_mod.F90``.
     """
     t_clamped = jnp.clip(t, 173.15, 273.16)
-    t0 = 273.16  # Triple point (K)
-    ratio = t0 / t_clamped
+    t1 = 273.16  # Triple point of water (K)
+    ratio = t1 / t_clamped
     log10_e = (
-        -9.09718 * (ratio - 1.0)
+        -9.09685 * (ratio - 1.0)
         - 3.56654 * jnp.log10(ratio)
-        + 0.876793 * (1.0 - t_clamped / t0)
-        + jnp.log10(6.1071)
+        + 0.87682 * (1.0 - t_clamped / t1)
+        + 0.78614
     )
     return jnp.power(10.0, log10_e) * 100.0
 
@@ -116,14 +115,14 @@ def qsat_wat(t: Array, p: Array) -> Array:
 
 
 def qsat(t: Array, p: Array) -> Array:
-    """Saturation specific humidity over water (T >= TM) and ice (T < TM) (kg/kg).
+    """Saturation specific humidity over water (T > TM) and ice (T <= TM) (kg/kg).
 
-    Matches JULES ``qsat_mod.F90::qsat`` using Goff-Gratch vapour pressures and
-    Gill (1982) enhancement factor ``fsubw``.
+    Matches JULES ``qsat_mod.F90::qsat`` using Landolt-Bornstein (1987) WMO
+    Goff-Gratch vapour pressures and Gill (1982) enhancement factor ``fsubw``.
     """
     es_w = _es_water_goff_gratch(t)
     es_i = _es_ice_goff_gratch(t)
-    es_pure = jnp.where(t >= TM, es_w, es_i)
+    es_pure = jnp.where(t > TM, es_w, es_i)
     es = es_pure * _fsubw(t, p)
     denom = jnp.maximum(p, es) - ONE_MINUS_EPSILON * es
     return (REPSILON * es) / denom
